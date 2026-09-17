@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.onemohsen.gh-trending",
+  "name": "GitHub Trending",
+  "version": "1.0.0",
+  "author": "onemohsen",
+  "license": "MIT",
+  "description": "GitHub Trending in the Omarchy bar: daily, weekly and monthly lists, read tracking, seen/opened/trending counters, and notifications for new unread repos.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "GitHub Trending",
+    "description": "Browse github.com/trending, open repos, and get notified about new ones you have not read.",
+    "category": "Info",
+    "aliases": ["github", "trending"],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "defaultRange": "daily",
+      "refreshMinutes": 60,
+      "notify": true,
+      "showBadge": true,
+      "unreadOnly": false,
+      "closeOnOpen": false,
+      "language": "",
+      "spokenLanguage": ""
+    },
+    "schema": [
+      { "key": "defaultRange", "type": "enum", "label": "Default range", "options": ["daily", "weekly", "monthly"], "defaultValue": "daily" },
+      { "key": "refreshMinutes", "type": "integer", "label": "Refresh interval (minutes)", "min": 15, "max": 1440, "step": 15, "defaultValue": 60 },
+      { "key": "notify", "type": "boolean", "label": "Notify about new unread repos", "defaultValue": true },
+      { "key": "showBadge", "type": "boolean", "label": "Show a dot on the bar icon when there are new repos", "defaultValue": true },
+      { "key": "unreadOnly", "type": "boolean", "label": "Start with unread repos only", "defaultValue": false },
+      { "key": "closeOnOpen", "type": "boolean", "label": "Close the panel after opening a repo", "defaultValue": false },
+      { "key": "language", "type": "string", "label": "Programming language", "description": "Optional GitHub language slug, e.g. rust, python, typescript.", "defaultValue": "" },
+      { "key": "spokenLanguage", "type": "string", "label": "Spoken language code", "description": "Optional, e.g. en or zh.", "defaultValue": "" }
+    ]
+  }
+}
