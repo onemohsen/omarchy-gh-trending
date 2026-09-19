@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.onemohsen.gh-trending",
   "name": "GitHub Trending",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "onemohsen",
   "license": "MIT",
   "description": "GitHub Trending in the Omarchy bar: daily, weekly and monthly lists, read tracking, seen/opened/trending counters, and notifications for new unread repos.",

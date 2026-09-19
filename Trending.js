@@ -82,6 +82,63 @@ function isValidRepo(name) {
   return REPO_NAME.test(String(name))
 }
 
+// --- fetching ----------------------------------------------------------------
+
+// Trending pages are ~700 KB; anything past this is not a trending page.
+var MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+var FETCH_TIMEOUT_SECONDS = 30
+var ALLOWED_URL_PREFIX = "https://github.com/trending"
+var FETCH_META_MARKER = "GHTRENDING-META"
+
+// Only exact https://github.com/trending URLs pass, not hosts that merely share the prefix.
+function isAllowedUrl(url) {
+  var text = String(url)
+  if (text.indexOf(ALLOWED_URL_PREFIX) !== 0) return false
+  var next = text.charAt(ALLOWED_URL_PREFIX.length)
+  return next === "" || next === "/" || next === "?"
+}
+
+// curl enforces the byte ceiling while the body streams in (--max-filesize aborts mid-transfer),
+// refuses every redirect, and only speaks HTTPS. The metadata line goes to stderr so the body
+// on stdout stays untouched.
+function fetchCommand(url) {
+  return [
+    "curl", "--silent", "--show-error",
+    "--proto", "=https",
+    "--max-redirs", "0",
+    "--max-filesize", String(MAX_RESPONSE_BYTES),
+    "--max-time", String(FETCH_TIMEOUT_SECONDS),
+    "--header", "Accept: text/html",
+    "--write-out", "%{stderr}\n" + FETCH_META_MARKER + " %{http_code} %{size_download} %{url_effective}\n",
+    "--", url
+  ]
+}
+
+function parseFetchMeta(stderrText) {
+  var lines = String(stderrText || "").split("\n")
+  for (var i = lines.length - 1; i >= 0; i--) {
+    var parts = lines[i].trim().split(" ")
+    if (parts[0] !== FETCH_META_MARKER || parts.length < 4) continue
+    return { status: parseInt(parts[1], 10) || 0, bytes: parseInt(parts[2], 10) || 0, url: parts.slice(3).join(" ") }
+  }
+  return null
+}
+
+// Returns "" when the response may be parsed, otherwise the reason it was rejected.
+// bodyLength is the received text length, checked again as the final ceiling.
+function checkFetch(requestedUrl, exitCode, meta, bodyLength) {
+  if (!isAllowedUrl(requestedUrl)) return "refused to fetch a non-GitHub URL"
+  if (exitCode === 63) return "response larger than " + (MAX_RESPONSE_BYTES / 1048576) + " MB, aborted"
+  if (exitCode === 28) return "timed out after " + FETCH_TIMEOUT_SECONDS + "s"
+  if (exitCode !== 0) return "network error (curl exit " + exitCode + ")"
+  if (!meta) return "no response metadata"
+  if (meta.status >= 300 && meta.status < 400) return "redirect refused (HTTP " + meta.status + ")"
+  if (meta.status !== 200) return "HTTP " + meta.status
+  if (meta.url !== requestedUrl || !isAllowedUrl(meta.url)) return "unexpected final URL"
+  if (meta.bytes > MAX_RESPONSE_BYTES || bodyLength > MAX_RESPONSE_BYTES) return "response too large"
+  return ""
+}
+
 // --- time --------------------------------------------------------------------
 
 function pad2(n) {

@@ -28,7 +28,6 @@ Panel {
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
   readonly property int clockTickMs: 30000
-  readonly property int fetchTimeoutMs: 30000
   readonly property int listCap: 640
 
   readonly property string home: Quickshell.env("HOME")
@@ -52,7 +51,7 @@ Panel {
   property bool stateLoaded: false
   property bool cacheLoaded: false
   property int fetching: 0
-  property var activeRequests: []
+  property var fetchJob: null
   property string lastError: ""
   property real nowSeconds: now()
   property int cursorIndex: 0
@@ -91,43 +90,43 @@ Panel {
     })
     if (pending.length === 0) return
 
-    var results = {}
-    var errors = []
-    var remaining = pending.length
-    fetching = remaining
-    activeRequests = pending.map(function (r) {
-      var url = Trending.trendingUrl(r, language, spokenLanguage)
-      return fetchRange(url, function (error, repos) {
-        if (error !== "") errors.push(r + ": " + error)
-        else results[r] = { fetchedAt: ts, url: url, repos: repos }
-        remaining -= 1
-        fetching = remaining
-        if (remaining === 0) finishRefresh(results, errors, ts)
-      })
-    })
-    fetchWatchdog.restart()
+    fetchJob = { ts: ts, pending: pending, results: {}, errors: [] }
+    fetching = pending.length
+    fetchNext()
   }
 
-  function fetchRange(url, done) {
-    var xhr = new XMLHttpRequest()
-    xhr.onreadystatechange = function () {
-      if (xhr.readyState !== XMLHttpRequest.DONE) return
-      if (xhr.status !== 200) {
-        done(xhr.status === 0 ? "network error or timeout" : "HTTP " + xhr.status, [])
-        return
-      }
-      var repos = Trending.parseTrending(xhr.responseText)
-      done(repos.length > 0 ? "" : "no repos found (GitHub layout changed?)", repos)
+  // Ranges are fetched one at a time through a single curl process, so at most one bounded
+  // response is in memory.
+  function fetchNext() {
+    var job = fetchJob
+    if (job.pending.length === 0) {
+      fetchJob = null
+      fetching = 0
+      finishRefresh(job.results, job.errors, job.ts)
+      return
     }
-    xhr.open("GET", url)
-    xhr.setRequestHeader("Accept", "text/html")
-    xhr.send()
-    return xhr
+    var range = job.pending[0]
+    var url = Trending.trendingUrl(range, language, spokenLanguage)
+    if (!Trending.isAllowedUrl(url)) {
+      fetchDone(range, url, "refused to fetch a non-GitHub URL", [])
+      return
+    }
+    fetcher.range = range
+    fetcher.url = url
+    fetcher.command = Trending.fetchCommand(url)
+    fetcher.running = true
+  }
+
+  function fetchDone(range, url, error, repos) {
+    var job = fetchJob
+    if (error !== "") job.errors.push(range + ": " + error)
+    else job.results[range] = { fetchedAt: job.ts, url: url, repos: repos }
+    job.pending = job.pending.slice(1)
+    fetching = job.pending.length
+    Qt.callLater(fetchNext)
   }
 
   function finishRefresh(results, errors, ts) {
-    fetchWatchdog.stop()
-    activeRequests = []
     var fetchedRanges = Object.keys(results)
     var cache = fetchedRanges.reduce(function (acc, r) { return Trending.withRange(acc, r, results[r]) }, cacheData)
     var fetched = {}
@@ -245,12 +244,22 @@ Panel {
     onFileChanged: reload()
   }
 
-  Timer {
-    id: fetchWatchdog
-    interval: root.fetchTimeoutMs
-    repeat: false
-    // Aborting completes each request with status 0, which reports the timeout through the normal path.
-    onTriggered: root.activeRequests.forEach(function (xhr) { xhr.abort() })
+  // curl bounds size, time, protocol and redirects; checkFetch re-verifies before anything is parsed.
+  Process {
+    id: fetcher
+    property string range: ""
+    property string url: ""
+    running: false
+    command: []
+    stdout: StdioCollector { id: fetchBody; waitForEnd: true }
+    stderr: StdioCollector { id: fetchMeta; waitForEnd: true }
+    onExited: function (exitCode) {
+      var body = fetchBody.text
+      var error = Trending.checkFetch(url, exitCode, Trending.parseFetchMeta(fetchMeta.text), body.length)
+      var repos = error === "" ? Trending.parseTrending(body) : []
+      if (error === "" && repos.length === 0) error = "no repos found (GitHub layout changed?)"
+      root.fetchDone(range, url, error, repos)
+    }
   }
 
   Timer {

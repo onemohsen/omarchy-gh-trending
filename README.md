@@ -25,7 +25,7 @@ rm -rf ~/.local/state/gh-trending ~/.cache/gh-trending   # optional: delete read
 
 ## Dependencies
 
-None to install. It uses tools that ship with Omarchy: `omarchy-notification-send` (notifications), `xdg-open` (browser), and `wl-copy` (copy URL). It only contacts `https://github.com/trending`.
+None to install. It uses tools that ship with Omarchy: `curl` (fetching), `omarchy-notification-send` (notifications), `xdg-open` (browser), and `wl-copy` (copy URL). It only contacts `https://github.com/trending`.
 
 ## Use
 
@@ -76,7 +76,18 @@ Everything runs inside `omarchy-shell`. There is no Python and no Node at runtim
 
 - `Trending.js`: pure JS. Parses the trending HTML, tracks read state and counters, builds the list.
 - `Model.js`: display helpers (labels, number formatting).
-- `Panel.qml`: fetches with `XMLHttpRequest`, saves with `FileView`, and draws the bar icon and popup.
+- `Panel.qml`: fetches with `curl`, saves with `FileView`, and draws the bar icon and popup.
+
+### Fetch safety
+
+Each range is fetched one at a time by `curl` with hard limits:
+
+- `--max-filesize 5242880`: the body is capped at 5 MB, enforced while it streams in (curl aborts mid-transfer, exit 63)
+- `--max-redirs 0`: redirects are never followed
+- `--proto =https`: HTTPS only
+- `--max-time 30`: 30 second timeout
+
+Before parsing, `Trending.checkFetch` rejects anything that is not HTTP 200 from the exact requested `https://github.com/trending` URL, or is over 5 MB.
 
 With several monitors, only the bar on the first screen refreshes on its own and sends notifications. The others follow the shared files.
 

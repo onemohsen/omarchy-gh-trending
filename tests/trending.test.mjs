@@ -175,3 +175,46 @@ test("notification text", () => {
   assert.match(many.body, /\+3 more$/)
   assert.equal(T.notificationText(["o/r"], false).headline, "1 new trending repo")
 })
+
+// --- fetch safety ---
+
+const URL_OK = "https://github.com/trending?since=daily"
+const ok = { status: 200, bytes: 700000, url: URL_OK }
+
+test("only exact github.com/trending urls are allowed", () => {
+  assert.equal(T.isAllowedUrl(URL_OK), true)
+  assert.equal(T.isAllowedUrl("https://github.com/trending/rust?since=weekly"), true)
+  assert.equal(T.isAllowedUrl("https://github.com/trendingevil.example"), false)
+  assert.equal(T.isAllowedUrl("https://github.com.evil.example/trending"), false)
+  assert.equal(T.isAllowedUrl("http://github.com/trending"), false)
+  assert.equal(T.isAllowedUrl("https://gist.github.com/trending"), false)
+})
+
+test("fetch command bounds size, redirects, protocol and time", () => {
+  const cmd = T.fetchCommand(URL_OK).join(" ")
+  assert.match(cmd, /--max-filesize 5242880/)
+  assert.match(cmd, /--max-redirs 0/)
+  assert.match(cmd, /--proto =https/)
+  assert.match(cmd, /--max-time 30/)
+  assert.doesNotMatch(cmd, /(^| )(-L|--location)( |$)/)
+  assert.equal(T.fetchCommand(URL_OK).at(-1), URL_OK)
+})
+
+test("parses the metadata line from curl stderr", () => {
+  assert.deepEqual(T.parseFetchMeta("curl: warning\n\nGHTRENDING-META 200 1234 " + URL_OK + "\n"), { status: 200, bytes: 1234, url: URL_OK })
+  assert.equal(T.parseFetchMeta("curl: (6) Could not resolve host"), null)
+})
+
+test("checkFetch accepts only a bounded 200 from the requested url", () => {
+  assert.equal(T.checkFetch(URL_OK, 0, ok, 700000), "")
+  assert.match(T.checkFetch(URL_OK, 63, null, 0), /larger than 5 MB/)
+  assert.match(T.checkFetch(URL_OK, 28, null, 0), /timed out/)
+  assert.match(T.checkFetch(URL_OK, 6, null, 0), /network error/)
+  assert.match(T.checkFetch(URL_OK, 0, { ...ok, status: 301 }, 10), /redirect refused/)
+  assert.match(T.checkFetch(URL_OK, 0, { ...ok, status: 429 }, 10), /HTTP 429/)
+  assert.match(T.checkFetch(URL_OK, 0, { ...ok, url: "https://evil.example/trending" }, 10), /unexpected final URL/)
+  assert.match(T.checkFetch(URL_OK, 0, { ...ok, bytes: T.MAX_RESPONSE_BYTES + 1 }, 10), /too large/)
+  assert.match(T.checkFetch(URL_OK, 0, ok, T.MAX_RESPONSE_BYTES + 1), /too large/)
+  assert.match(T.checkFetch("https://evil.example/", 0, ok, 10), /non-GitHub/)
+  assert.match(T.checkFetch(URL_OK, 0, null, 10), /no response metadata/)
+})
